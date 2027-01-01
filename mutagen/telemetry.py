@@ -14,7 +14,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-DEFAULT_ENDPOINT = "https://otlp.nr-data.net:4318/v1/logs"
+DEFAULT_ENDPOINT = "https://otlp.eu01.nr-data.net:4318/v1/logs"
 
 
 def _ids(mutation_id: str) -> tuple[str, str]:
