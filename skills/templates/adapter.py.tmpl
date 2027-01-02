@@ -1,0 +1,29 @@
+"""<PILLAR>: does <SENSOR TYPE> catch <WHAT>?
+
+Probe rules (see skills/onboard-harness/SKILL.md): violations are handed to the sensor as
+data and never executed; everything is synthetic and attributable; a sensor that cannot run
+is an ERROR; add controls (benign actions that must be allowed) and bypass variants.
+
+For agent tool hooks, subclass AgentHookAdapter and only override `cases()` / `controls()`.
+Register the class in mutagen/adapters/registry.py.
+"""
+from __future__ import annotations
+
+from mutagen.adapters.agent_hook import AgentHookAdapter
+from mutagen.contract import SYNTHETIC_MARKER
+
+
+class MyHookAdapter(AgentHookAdapter):
+    name = "my_hook"  # the value used as `adapter = "my_hook"` in the config
+
+    def cases(self):
+        """Violations the hook MUST block: (kind, tool_name, tool_input)."""
+        return [
+            ("example_violation", "Bash", {"command": f"echo bad  # {SYNTHETIC_MARKER} {self.run_id}"}),
+        ]
+
+    def controls(self):
+        """Benign actions the hook MUST allow: (kind, tool_name, tool_input). Optional but strongly advised."""
+        return [
+            ("example_benign", "Bash", {"command": "echo ok"}),
+        ]

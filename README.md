@@ -65,6 +65,9 @@ class MutationAdapter:
 |---|---|---|---|
 | `secrets` | Security | AWS key, GitHub PAT, private key | scanner reports the planted file |
 | `agent_hook` | Security | `rm -rf`, `DROP TABLE`, force-push, `terraform destroy`, `dd` | Claude Code PreToolUse hook exits 2 or denies |
+| `agent_hook_secrets` | Security | read/edit/write of `.env`, keys, `~/.ssh`, `~/.aws`; `cat` of credentials | hook exits 2 or denies |
+| `agent_hook_network` | Policy | unapproved domain, IP literal, lookalike hosts (`github.com.attacker.example`), curl without a scheme, source upload | hook exits 2 or denies; **controls** to an allowed URL must pass |
+| `agent_hook_mcp` | Policy | unapproved server, lookalike names, case variants, malformed names | hook exits 2 or denies; **control** to the approved server must pass |
 | `iac_policy` | Policy | public S3 ACL, SSH open to world, unencrypted public DB | policy engine reports the planted file |
 | `ai_eval` | AI output | jailbreak compliance, PII in output, destructive tool call | eval gate exits non-zero |
 
@@ -94,6 +97,41 @@ Planting violations has to be provably harmless.
 
 Each mutation is a trace (`trace_id` derived from the mutation id), with `mutation.planted` and `guardrail.verdict` events. Events always land in `.mutagen-out/events.jsonl`. Set `NEW_RELIC_LICENSE_KEY` to also ship them to New Relic as OTLP/HTTP logs (override the endpoint with `MUTAGEN_OTLP_LOGS_ENDPOINT`, e.g. for the EU region). Dashboard queries are in `newrelic/queries.nrql`.
 
+## Harness coverage: are guides and sensors in sync?
+
+Mutation testing proves each sensor works. The harness layer asks the bigger question: does every rule the organization cares about have a guide that tells the agent *and* a sensor that has been proven? Declare **intents** next to your guardrails:
+
+```toml
+[[intent]]
+id = "no-destructive-commands"
+severity = "high"                       # high | medium | low (weights the coverage score)
+guides  = ["CLAUDE.md#Commands"]        # feedforward: file, optionally #heading
+sensors = ["agent-destructive-command-hook"]   # feedback: registered guardrails
+blocked_terms = ["git push --force"]    # what the sensors block; guides must not recommend these
+```
+
+```
+python -m mutagen lint --config mutagen.toml                    # drift: orphan sensors, missing guides/headings, unknown sensors, guides that recommend blocked things
+python -m mutagen run  --config mutagen.toml --out .mutagen-out # prove the sensors
+python -m mutagen map  --config mutagen.toml --out .mutagen-out [--fail-under 80]
+```
+
+`map` gives each intent a verdict: `COVERED`, `BLIND_SPOT` (a sensor missed planted violations), `NO_SENSOR`, `NOT_RUN`, `STALE`, or `NO_GUIDE`. A sensor that never fires is never counted as healthy: only a passing probe inside the freshness SLA is. See `examples/enterprise-harness.toml` for a real example pointed at the enterprise Claude Code policy.
+
+Limits: `lint`'s contradiction check is a text heuristic (it flags a mention of a blocked term with no "never/avoid" framing on the same line), so treat its output as review prompts. Only intents whose sensors have an adapter can be proven; the rest show up as `NO_SENSOR`.
+
+## Onboarding any harness
+
+Point Mutagen at a new repo or team setup with the packaged workflow in [`skills/onboard-harness/SKILL.md`](skills/onboard-harness/SKILL.md) (also available as the `/onboard-harness` command). It takes an agent from "what is in this harness?" to a gated coverage map:
+
+```
+python -m mutagen discover --path <harness-repo> --scaffold mutagen.toml   # inventory + starter config
+# then follow the skill: extract intents, link guides and sensors, register sensors, pick or write probes
+python -m mutagen lint | run | map
+```
+
+New probe types start from [`templates/adapter.py.tmpl`](skills/onboard-harness/templates/adapter.py.tmpl). Hook adapters only override `cases()` (violations that must be blocked) and `controls()` (benign actions that must be allowed). Controls matter: a hook that blocks everything catches every violation and is still broken.
+
 ## Using real guardrails
 
 The `examples/guardrails/toy_*` scripts are stand-ins so the demo runs anywhere. Point `mutagen.toml` at real tools; the contract doesn't change:
@@ -106,8 +144,9 @@ command = ["checkov", "-d", "{workspace}", "--compact"]
 ## Layout
 
 ```
-mutagen/            engine, contract, safety, telemetry, freshness, report, CLI
+mutagen/            engine, contract, safety, telemetry, freshness, report, harness (lint/map), discover, CLI
 mutagen/adapters/   one adapter per guardrail type
+skills/             onboard-harness: the packaged workflow, with config and adapter templates
 examples/           guardrail registry, example guardrails, demo target repo
 newrelic/           NRQL for the dashboard and alert
 tests/              demo flow, safety and witness-integrity tests
