@@ -8,7 +8,7 @@ fi
 
 target="$(realpath "$1")"
 agent="${2:-both}"
-source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/skill/onboard-harness"
+source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/skills/onboard-harness"
 
 if [[ ! -d "$target" ]]; then
   echo "Target project directory not found: $target" >&2
@@ -21,12 +21,8 @@ if [[ ! -f "$source_dir/SKILL.md" ]]; then
 fi
 
 case "$agent" in
-  codex)
-    destinations=("$target/.agents/skills/onboard-harness")
-    ;;
-  claude)
-    destinations=("$target/.claude/skills/onboard-harness")
-    ;;
+  codex)  destinations=("$target/.agents/skills/onboard-harness") ;;
+  claude) destinations=("$target/.claude/skills/onboard-harness") ;;
   both)
     destinations=(
       "$target/.agents/skills/onboard-harness"
