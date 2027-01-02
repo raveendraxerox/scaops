@@ -1,0 +1,60 @@
+name: Mutagen Guardrail Assurance
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+    branches: [main, development]
+  schedule:
+    - cron: "0 */6 * * *" # run every six hours to keep checks fresh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guardrail-mutations:
+    name: Guardrail mutation checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out target repository
+        uses: actions/checkout@v4
+
+      - name: Check out Mutagen engine
+        run: git clone --depth 1 --branch main https://github.com/raveendraxerox/scaops.git "$RUNNER_TEMP/mutagen-cli"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Go for Gitleaks
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.11"
+          cache: false
+
+      - name: Install Gitleaks and Checkov
+        run: |
+          python -m pip install --upgrade pip checkov
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run Mutagen merge gate
+        env:
+          NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
+          MUTAGEN_OTLP_LOGS_ENDPOINT: ${{ vars.MUTAGEN_OTLP_LOGS_ENDPOINT }}
+        continue-on-error: false
+        run: |
+          cd "$RUNNER_TEMP/mutagen-cli"
+          python -m mutagen run \
+            --config "$GITHUB_WORKSPACE/mutagen.toml" \
+            --target "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/mutagen-out"
+
+      - name: Upload Mutagen evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutagen-evidence
+          path: ${{ runner.temp }}/mutagen-out/
